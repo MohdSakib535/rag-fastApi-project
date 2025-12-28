@@ -1,0 +1,26 @@
+# # Application Settings
+# app:
+#   name: "RAG Application"
+#   version: "0.1.0"
+#   environment: "development"
+
+# # Logging Configuration
+# logging:
+#   level: "INFO"
+#   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+
+# # Vector Store Configuration
+# vector_store:
+#   type: "chroma"
+#   persist_directory: "./data/vector_store"
+#   collection_name: "documents"
+
+# # Document Processing
+# document_processing:
+#   chunk_size: 1000
+#   chunk_overlap: 200
+#   supported_formats:
+#     - "pdf"
+#     - "txt"
+#     - "docx"
+
