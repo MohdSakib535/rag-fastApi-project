@@ -32,14 +32,31 @@ class Settings(BaseSettings):
     
     # Embedding Model Configuration
     embedding_model: str = Field(
-        default="sentence-transformers/all-MiniLM-L6-v2",
-        env="OPENAI_API_KEY"
+        # default="sentence-transformers/all-MiniLM-L6-v2",
+        default="text-embedding-3-large",
+        env="EMBEDDING_MODEL"
     )
     
     # LLM Configuration
     llm_model: str = Field(default="gpt-3.5-turbo", env="LLM_MODEL")
     llm_temperature: float = Field(default=0.7, env="LLM_TEMPERATURE")
     llm_max_tokens: int = Field(default=1000, env="LLM_MAX_TOKENS")
+
+    # Retrieval Configuration
+    retrieval_score_threshold: Optional[float] = Field(
+        default=0.9,
+        env="RETRIEVAL_SCORE_THRESHOLD"
+    )
+    # retrieval_search_method: str = Field(
+    #     default="similarity_with_score",
+    #     env="RETRIEVAL_SEARCH_METHOD"
+    # )
+
+    
+    retrieval_search_method: str = Field(
+        default="similarity_with_score",
+        env="RETRIEVAL_SEARCH_METHOD"
+    )
     
     # Streamlit Configuration
     streamlit_server_port: int = Field(default=8501, env="STREAMLIT_SERVER_PORT")
@@ -56,4 +73,3 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
-

@@ -1,6 +1,6 @@
 """Vector store management service"""
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_openai import OpenAIEmbeddings
@@ -92,6 +92,10 @@ class VectorStoreService:
         try:
             if not self.vector_store:
                 self._initialize_vector_store()
+
+            if self.get_collection_size() == 0:
+                app_logger.info("Vector store is empty; skipping similarity search")
+                return []
             
             results = self.vector_store.similarity_search(query, k=k)
             app_logger.info(f"Retrieved {len(results)} documents for query")
@@ -114,6 +118,10 @@ class VectorStoreService:
         try:
             if not self.vector_store:
                 self._initialize_vector_store()
+
+            if self.get_collection_size() == 0:
+                app_logger.info("Vector store is empty; skipping similarity search with score")
+                return []
             
             results = self.vector_store.similarity_search_with_score(query, k=k)
             app_logger.info(f"Retrieved {len(results)} documents with scores for query")
@@ -121,6 +129,32 @@ class VectorStoreService:
         except Exception as e:
             app_logger.error(f"Error searching vector store: {str(e)}")
             raise
+
+    def search_documents(
+        self, query: str, k: int = 3, method: str = "similarity_with_score"
+    ) -> Tuple[List[Document], Optional[List[float]]]:
+        """
+        Search documents using the specified method.
+
+        Returns (documents, scores). Scores may be None if the method doesn't provide them.
+        """
+        if not self.vector_store:
+            self._initialize_vector_store()
+
+        if self.get_collection_size() == 0:
+            app_logger.info("Vector store is empty; skipping search")
+            return [], None
+
+        if method == "similarity_with_score":
+            results = self.similarity_search_with_score(query, k=k)
+            documents = [doc for doc, _score in results]
+            scores = [score for _doc, score in results]
+            return documents, scores
+        if method == "similarity":
+            documents = self.similarity_search(query, k=k)
+            return documents, None
+
+        raise ValueError(f"Unsupported retrieval method: {method}")
     
     def get_collection_size(self) -> int:
         """Get the number of documents in the vector store"""

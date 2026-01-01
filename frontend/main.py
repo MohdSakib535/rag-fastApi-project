@@ -2,15 +2,12 @@
 
 import streamlit as st
 import requests
-from typing import Optional, Dict, Any
+from typing import Dict, Any
 from frontend.ui.components import (
     render_header,
     render_sidebar,
     render_document_upload,
     render_youtube_upload,
-    render_youtube_query,
-    render_query_section,
-    render_query_response,
     render_status_message
 )
 from frontend.config import API_BASE_URL
@@ -100,6 +97,68 @@ def clear_documents_api() -> Dict[str, Any]:
     return response.json()
 
 
+def init_chat_state():
+    """Initialize chat sessions for documents and YouTube."""
+    if "doc_chats" not in st.session_state:
+        st.session_state.doc_chats = [
+            {"id": "doc-1", "title": "Documents Chat 1", "messages": []}
+        ]
+        st.session_state.doc_active_chat = "doc-1"
+        st.session_state.doc_chat_counter = 1
+
+    if "yt_chats" not in st.session_state:
+        st.session_state.yt_chats = [
+            {"id": "yt-1", "title": "YouTube Chat 1", "messages": []}
+        ]
+        st.session_state.yt_active_chat = "yt-1"
+        st.session_state.yt_chat_counter = 1
+
+
+def create_new_chat(chat_type: str):
+    """Create a new chat session."""
+    counter_key = f"{chat_type}_chat_counter"
+    chats_key = f"{chat_type}_chats"
+    active_key = f"{chat_type}_active_chat"
+    prefix = "doc" if chat_type == "doc" else "yt"
+
+    st.session_state[counter_key] += 1
+    chat_id = f"{prefix}-{st.session_state[counter_key]}"
+    title = "Documents Chat" if chat_type == "doc" else "YouTube Chat"
+
+    st.session_state[chats_key].append(
+        {"id": chat_id, "title": f"{title} {st.session_state[counter_key]}", "messages": []}
+    )
+    st.session_state[active_key] = chat_id
+    st.session_state[f"{chat_type}_chat_selector"] = chat_id
+
+
+def get_active_chat(chat_type: str):
+    """Return active chat dict and list of chats."""
+    chats_key = f"{chat_type}_chats"
+    active_key = f"{chat_type}_active_chat"
+    chats = st.session_state.get(chats_key, [])
+    active_id = st.session_state.get(active_key)
+    active_chat = next((c for c in chats if c["id"] == active_id), None)
+    return chats, active_chat
+
+
+def render_chat_messages(messages):
+    """Render chat history with optional sources/metadata."""
+    for message in messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+            if message["role"] == "assistant":
+                sources = message.get("sources")
+                metadata = message.get("metadata")
+                if sources:
+                    with st.expander("Sources", expanded=False):
+                        for source in sources:
+                            st.markdown(f"- {source}")
+                if metadata:
+                    with st.expander("Metadata", expanded=False):
+                        st.json(metadata)
+
+
 def main():
     """Main application function"""
     # Render UI
@@ -119,6 +178,9 @@ def main():
     
     # Render sidebar
     render_sidebar(clear_callback=clear_documents_api)
+
+    # Initialize chat state
+    init_chat_state()
     
     # Main content area with separate tabs
     tab1, tab2 = st.tabs(["📄 Documents", "🎥 YouTube"])
@@ -191,55 +253,82 @@ def main():
                     )
         
         st.divider()
-        
-        # Define clear callback for documents
-        def clear_documents_callback():
-            """Clear all documents from vector store"""
-            try:
-                with st.spinner("🗑️ Clearing all documents from vector store..."):
-                    result = clear_documents_api()
-                    st.session_state.collection_size = 0
-                    render_status_message(
-                        f"✅ {result.get('message', 'Documents cleared')}. "
-                        f"Removed {result.get('documents_cleared', 0)} documents from ChromaDB.",
-                        "success"
-                    )
-            except requests.exceptions.RequestException as e:
-                render_status_message(
-                    f"❌ Error clearing documents: {str(e)}",
-                    "error"
-                )
-        
-        # Query section for documents
-        query, submit_button = render_query_section(clear_callback=clear_documents_callback)
-        
-        if submit_button and query:
-            if st.session_state.collection_size == 0:
-                render_status_message(
-                    "⚠️ No documents in the vector store. Please upload documents first.",
-                    "warning"
-                )
-            else:
-                with st.spinner("🔍 Retrieving from vector store and generating answer..."):
-                    try:
-                        top_k = st.session_state.get("top_k", 3)
-                        response_data = query_api(query, top_k)
-                        
-                        # Convert to QueryResponse-like object
-                        from app.models.schemas import QueryResponse
-                        from datetime import datetime
-                        response = QueryResponse(
-                            answer=response_data.get("answer", ""),
-                            sources=response_data.get("sources", []),
-                            metadata=response_data.get("metadata"),
-                            timestamp=datetime.now()
+
+        st.subheader("Document Chats")
+        doc_chats, doc_active_chat = get_active_chat("doc")
+        doc_chat_ids = [chat["id"] for chat in doc_chats]
+        doc_title_map = {chat["id"]: chat["title"] for chat in doc_chats}
+
+        left_col, right_col = st.columns([1, 3], gap="large")
+        with left_col:
+            selected_doc_chat = st.selectbox(
+                "Select chat",
+                options=doc_chat_ids,
+                format_func=lambda chat_id: doc_title_map.get(chat_id, chat_id),
+                key="doc_chat_selector",
+                label_visibility="collapsed"
+            )
+            if st.button("➕ New Chat", use_container_width=True, key="doc_new_chat_btn"):
+                create_new_chat("doc")
+                st.rerun()
+            if st.button("🧹 Clear Chat", use_container_width=True, key="doc_clear_chat_btn"):
+                if doc_active_chat:
+                    doc_active_chat["messages"] = []
+                st.rerun()
+
+        if st.session_state.doc_active_chat != selected_doc_chat:
+            st.session_state.doc_active_chat = selected_doc_chat
+            st.rerun()
+
+        doc_chats, doc_active_chat = get_active_chat("doc")
+        with right_col:
+            if doc_active_chat:
+                render_chat_messages(doc_active_chat["messages"])
+
+            doc_question = st.chat_input("Ask about your documents", key="doc_chat_input")
+            if doc_question:
+                if not doc_active_chat:
+                    render_status_message("⚠️ No active chat found.", "warning")
+                else:
+                    doc_active_chat["messages"].append({"role": "user", "content": doc_question})
+                    with st.chat_message("user"):
+                        st.markdown(doc_question)
+
+                    if st.session_state.collection_size == 0:
+                        warning_text = "⚠️ No documents in the vector store. Please upload documents first."
+                        doc_active_chat["messages"].append(
+                            {"role": "assistant", "content": warning_text}
                         )
-                        render_query_response(response)
-                    except requests.exceptions.RequestException as e:
-                        render_status_message(
-                            f"❌ Error querying: {str(e)}",
-                            "error"
-                        )
+                        with st.chat_message("assistant"):
+                            st.markdown(warning_text)
+                    else:
+                        with st.spinner("🔍 Retrieving from vector store and generating answer..."):
+                            try:
+                                top_k = st.session_state.get("top_k", 3)
+                                response_data = query_api(doc_question, top_k)
+                                assistant_message = {
+                                    "role": "assistant",
+                                    "content": response_data.get("answer", ""),
+                                    "sources": response_data.get("sources", []),
+                                    "metadata": response_data.get("metadata"),
+                                }
+                                doc_active_chat["messages"].append(assistant_message)
+                                with st.chat_message("assistant"):
+                                    st.markdown(assistant_message["content"])
+                                    if assistant_message.get("sources"):
+                                        with st.expander("Sources", expanded=False):
+                                            for source in assistant_message["sources"]:
+                                                st.markdown(f"- {source}")
+                                    if assistant_message.get("metadata"):
+                                        with st.expander("Metadata", expanded=False):
+                                            st.json(assistant_message["metadata"])
+                            except requests.exceptions.RequestException as e:
+                                error_text = f"❌ Error querying: {str(e)}"
+                                doc_active_chat["messages"].append(
+                                    {"role": "assistant", "content": error_text}
+                                )
+                                with st.chat_message("assistant"):
+                                    st.markdown(error_text)
     
     # YouTube Tab
     with tab2:
@@ -296,64 +385,82 @@ def main():
                     )
         
         st.divider()
-        
-        # Define clear callback for YouTube
-        def clear_youtube_callback():
-            """Clear all documents from vector store"""
-            try:
-                progress_bar = st.progress(0)
-                status_text = st.empty()
-                
-                status_text.text("🗑️ Removing documents from ChromaDB...")
-                progress_bar.progress(0.5)
-                
-                result = clear_documents_api()
-                st.session_state.collection_size = 0
-                
-                progress_bar.progress(1.0)
-                status_text.empty()
-                
-                render_status_message(
-                    f"✅ {result.get('message', 'Documents cleared')}. "
-                    f"Removed {result.get('documents_cleared', 0)} documents from ChromaDB.",
-                    "success"
-                )
-            except requests.exceptions.RequestException as e:
-                render_status_message(
-                    f"❌ Error clearing documents: {str(e)}",
-                    "error"
-                )
-        
-        # YouTube query section
-        query, submit_button = render_youtube_query(clear_callback=clear_youtube_callback)
-        
-        if submit_button and query:
-            if st.session_state.collection_size == 0:
-                render_status_message(
-                    "⚠️ No content in the vector store. Please process a YouTube video first.",
-                    "warning"
-                )
-            else:
-                with st.spinner("🔍 Retrieving from vector store and generating answer..."):
-                    try:
-                        top_k = st.session_state.get("top_k", 3)
-                        response_data = query_api(query, top_k)
-                        
-                        # Convert to QueryResponse-like object
-                        from app.models.schemas import QueryResponse
-                        from datetime import datetime
-                        response = QueryResponse(
-                            answer=response_data.get("answer", ""),
-                            sources=response_data.get("sources", []),
-                            metadata=response_data.get("metadata"),
-                            timestamp=datetime.now()
+
+        st.subheader("YouTube Chats")
+        yt_chats, yt_active_chat = get_active_chat("yt")
+        yt_chat_ids = [chat["id"] for chat in yt_chats]
+        yt_title_map = {chat["id"]: chat["title"] for chat in yt_chats}
+
+        left_col, right_col = st.columns([1, 3], gap="large")
+        with left_col:
+            selected_yt_chat = st.selectbox(
+                "Select chat",
+                options=yt_chat_ids,
+                format_func=lambda chat_id: yt_title_map.get(chat_id, chat_id),
+                key="yt_chat_selector",
+                label_visibility="collapsed"
+            )
+            if st.button("➕ New Chat", use_container_width=True, key="yt_new_chat_btn"):
+                create_new_chat("yt")
+                st.rerun()
+            if st.button("🧹 Clear Chat", use_container_width=True, key="yt_clear_chat_btn"):
+                if yt_active_chat:
+                    yt_active_chat["messages"] = []
+                st.rerun()
+
+        if st.session_state.yt_active_chat != selected_yt_chat:
+            st.session_state.yt_active_chat = selected_yt_chat
+            st.rerun()
+
+        yt_chats, yt_active_chat = get_active_chat("yt")
+        with right_col:
+            if yt_active_chat:
+                render_chat_messages(yt_active_chat["messages"])
+
+            yt_question = st.chat_input("Ask about your YouTube videos", key="yt_chat_input")
+            if yt_question:
+                if not yt_active_chat:
+                    render_status_message("⚠️ No active chat found.", "warning")
+                else:
+                    yt_active_chat["messages"].append({"role": "user", "content": yt_question})
+                    with st.chat_message("user"):
+                        st.markdown(yt_question)
+
+                    if st.session_state.collection_size == 0:
+                        warning_text = "⚠️ No content in the vector store. Please process a YouTube video first."
+                        yt_active_chat["messages"].append(
+                            {"role": "assistant", "content": warning_text}
                         )
-                        render_query_response(response)
-                    except requests.exceptions.RequestException as e:
-                        render_status_message(
-                            f"❌ Error querying: {str(e)}",
-                            "error"
-                        )
+                        with st.chat_message("assistant"):
+                            st.markdown(warning_text)
+                    else:
+                        with st.spinner("🔍 Retrieving from vector store and generating answer..."):
+                            try:
+                                top_k = st.session_state.get("top_k", 3)
+                                response_data = query_api(yt_question, top_k)
+                                assistant_message = {
+                                    "role": "assistant",
+                                    "content": response_data.get("answer", ""),
+                                    "sources": response_data.get("sources", []),
+                                    "metadata": response_data.get("metadata"),
+                                }
+                                yt_active_chat["messages"].append(assistant_message)
+                                with st.chat_message("assistant"):
+                                    st.markdown(assistant_message["content"])
+                                    if assistant_message.get("sources"):
+                                        with st.expander("Sources", expanded=False):
+                                            for source in assistant_message["sources"]:
+                                                st.markdown(f"- {source}")
+                                    if assistant_message.get("metadata"):
+                                        with st.expander("Metadata", expanded=False):
+                                            st.json(assistant_message["metadata"])
+                            except requests.exceptions.RequestException as e:
+                                error_text = f"❌ Error querying: {str(e)}"
+                                yt_active_chat["messages"].append(
+                                    {"role": "assistant", "content": error_text}
+                                )
+                                with st.chat_message("assistant"):
+                                    st.markdown(error_text)
 
 
 if __name__ == "__main__":

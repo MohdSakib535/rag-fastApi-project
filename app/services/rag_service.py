@@ -1,6 +1,6 @@
 """RAG (Retrieval-Augmented Generation) service"""
 
-from typing import List, Optional
+from typing import List
 from langchain_openai import ChatOpenAI
 from langchain_core.runnables import RunnableParallel, RunnablePassthrough, RunnableLambda
 from langchain_core.output_parsers import StrOutputParser
@@ -100,42 +100,85 @@ Context: {context}"""),
             QueryResponse with answer and sources
         """
         try:
-            # Update retriever k if different - recreate retriever with new k
-            if self.vector_store_service.vector_store:
-                self.retriever = self.vector_store_service.vector_store.as_retriever(
-                    search_kwargs={"k": top_k}
-                )
-                # Recreate chain with updated retriever
-                self.chain = self._create_rag_chain()
-            
-            if not self.chain:
-                # Fallback to simple retrieval if chain not available
-                documents = self.vector_store_service.similarity_search(question, k=top_k)
-                sources = [doc.metadata.get("source", "Unknown") for doc in documents]
-                answer = "Please configure OpenAI API key to enable full RAG functionality."
-                
+            if self.vector_store_service.get_collection_size() == 0:
                 return QueryResponse(
-                    answer=answer,
-                    sources=sources,
-                    metadata={"method": "retrieval_only"}
+                    answer="No documents available. Please upload documents first.",
+                    sources=[],
+                    metadata={
+                        "method": "retrieval_only",
+                        "num_sources": 0,
+                        "retrieval_method": "vector_store",
+                        "search_method": settings.retrieval_search_method
+                    }
                 )
-            
-            # Invoke the chain
-            answer = self.chain.invoke(question)
-            
-            # Get source documents for metadata
-            documents = self.vector_store_service.similarity_search(question, k=top_k)
-            sources = [doc.metadata.get("source", "Unknown") for doc in documents]
-            
+
+            documents, scores = self.vector_store_service.search_documents(
+                question, k=top_k, method=settings.retrieval_search_method
+            )
+
+            print("documents:------------------", documents)
+            print("scores:------------------", scores)
+            threshold = settings.retrieval_score_threshold
+
+            if scores is not None and threshold is not None:
+                filtered_docs = [
+                    doc for doc, score in zip(documents, scores) if score <= threshold
+                ]
+            else:
+                filtered_docs = documents
+
+            sources = [doc.metadata.get("source", "Unknown") for doc in filtered_docs]
+
+            if not filtered_docs:
+                return QueryResponse(
+                    answer="I don't know based on the provided documents.",
+                    sources=[],
+                    metadata={
+                        "method": "retrieval_only",
+                        "num_sources": 0,
+                        "retrieval_method": "vector_store",
+                        "score_threshold": threshold,
+                        "search_method": settings.retrieval_search_method
+                    }
+                )
+
+            if not self.llm:
+                return QueryResponse(
+                    answer="Please configure OpenAI API key to enable full RAG functionality.",
+                    sources=sources,
+                    metadata={
+                        "method": "retrieval_only",
+                        "num_sources": len(sources),
+                        "retrieval_method": "vector_store",
+                        "score_threshold": threshold,
+                        "search_method": settings.retrieval_search_method
+                    }
+                )
+
+            context = format_docs(filtered_docs)
+            prompt_template = ChatPromptTemplate.from_messages([
+                ("system", """You are a helpful assistant. Use the following context to answer the question.
+If you don't know the answer based on the context, just say that you don't know, don't try to make up an answer.
+
+Context: {context}"""),
+                ("human", "{question}")
+            ])
+            parser = StrOutputParser()
+            answer = (prompt_template | self.llm | parser).invoke(
+                {"context": context, "question": question}
+            )
+
             app_logger.info(f"Generated answer for question: {question[:50]}...")
-            
+
             return QueryResponse(
                 answer=answer,
                 sources=sources,
                 metadata={
-                    "method": "rag_runnable_parallel",
+                    "method": "rag_context_only",
                     "num_sources": len(sources),
-                    "retrieval_method": "vector_store"
+                    "retrieval_method": "vector_store",
+                    "score_threshold": threshold,
+                    "search_method": settings.retrieval_search_method
                 }
             )
         except Exception as e:
