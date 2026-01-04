@@ -16,6 +16,7 @@ youtube-transcript-api==1.2.3
 
 # Vector Store and Embeddings
 chromadb==0.4.22
+posthog<4.0.0
 sentence-transformers==2.3.1
 faiss-cpu==1.7.4
 
@@ -41,4 +42,3 @@ pytest-cov==4.1.0
 black==24.2.0
 flake8==7.0.0
 mypy==1.8.0
-

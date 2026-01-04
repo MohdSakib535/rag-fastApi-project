@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     
     # Embedding Model Configuration
     embedding_model: str = Field(
-        # default="sentence-transformers/all-MiniLM-L6-v2",
-        default="text-embedding-3-large",
+        default="sentence-transformers/all-MiniLM-L6-v2",
+        # default="text-embedding-3-large",
         env="EMBEDDING_MODEL"
     )
     
@@ -47,16 +47,22 @@ class Settings(BaseSettings):
         default=0.9,
         env="RETRIEVAL_SCORE_THRESHOLD"
     )
-    # retrieval_search_method: str = Field(
-    #     default="similarity_with_score",
-    #     env="RETRIEVAL_SEARCH_METHOD"
-    # )
 
-    
+
     retrieval_search_method: str = Field(
         default="similarity_with_score",
         env="RETRIEVAL_SEARCH_METHOD"
     )
+
+    # Document Processing
+    document_chunk_size: int = Field(default=100, env="DOCUMENT_CHUNK_SIZE")
+    document_chunk_overlap: int = Field(default=25, env="DOCUMENT_CHUNK_OVERLAP")
+
+    
+    # retrieval_search_method: str = Field(
+    #     default="similarity",
+    #     env="RETRIEVAL_SEARCH_METHOD"
+    # )
     
     # Streamlit Configuration
     streamlit_server_port: int = Field(default=8501, env="STREAMLIT_SERVER_PORT")

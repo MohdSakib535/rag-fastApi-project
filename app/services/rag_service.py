@@ -116,8 +116,6 @@ Context: {context}"""),
                 question, k=top_k, method=settings.retrieval_search_method
             )
 
-            print("documents:------------------", documents)
-            print("scores:------------------", scores)
             threshold = settings.retrieval_score_threshold
 
             if scores is not None and threshold is not None:
@@ -192,8 +190,22 @@ Context: {context}"""),
         Args:
             query: Search query
             k: Number of documents to retrieve
-            
+            method: Search method to use
         Returns:
             List of relevant Document objects
         """
-        return self.vector_store_service.similarity_search(query, k=k)
+        if self.retriever:
+            print("##############retriver.  invoke###############")
+            return self.retriever.invoke(query)
+
+        documents, scores = self.vector_store_service.search_documents(
+            query, k=k, method=settings.retrieval_search_method
+        )
+        print("documents retrieved:-------------------- ", len(documents))
+        threshold = settings.retrieval_score_threshold
+        if scores is not None and threshold is not None:
+            filtered_docs = [
+                doc for doc, score in zip(documents, scores) if score <= threshold
+            ]
+            return filtered_docs
+        return documents

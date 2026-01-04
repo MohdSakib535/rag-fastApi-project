@@ -15,8 +15,8 @@ class DocumentLoader:
     
     def __init__(self):
         self.text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1000,
-            chunk_overlap=200,
+            chunk_size=settings.document_chunk_size,
+            chunk_overlap=settings.document_chunk_overlap,
             length_function=len,
         )
     
@@ -117,6 +117,11 @@ class DocumentLoader:
         """
         try:
             chunks = self.text_splitter.split_documents(documents)
+            print(f"Split {len(documents)} documents into {len(chunks)} chunks")
+            print("######################################")
+            print(chunks[0])
+            print("######################################")
+            print(chunks[1])
             app_logger.info(f"Split {len(documents)} documents into {len(chunks)} chunks")
             return chunks
         except Exception as e:

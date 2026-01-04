@@ -142,12 +142,33 @@ def get_active_chat(chat_type: str):
     return chats, active_chat
 
 
-def render_chat_messages(messages):
-    """Render chat history with optional sources/metadata."""
+def _group_messages_by_turn(messages):
+    turns = []
+    current_turn = []
     for message in messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-            if message["role"] == "assistant":
+        if message.get("role") == "user" and current_turn:
+            turns.append(current_turn)
+            current_turn = []
+        current_turn.append(message)
+    if current_turn:
+        turns.append(current_turn)
+    return turns
+
+
+def render_chat_messages(messages, newest_first: bool = False):
+    """Render chat history with optional sources/metadata."""
+    if newest_first:
+        ordered_messages = []
+        for turn in reversed(_group_messages_by_turn(messages)):
+            ordered_messages.extend(turn)
+    else:
+        ordered_messages = messages
+
+    for message in ordered_messages:
+        role = message.get("role", "assistant")
+        with st.chat_message(role):
+            st.markdown(message.get("content", ""))
+            if role == "assistant":
                 sources = message.get("sources")
                 metadata = message.get("metadata")
                 if sources:
@@ -163,6 +184,22 @@ def main():
     """Main application function"""
     # Render UI
     render_header()
+
+    st.markdown(
+        """
+        <style>
+        .chat-input-sticky {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 0.5rem 0 0.75rem 0;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     
     # Check API health
     if not check_api_health():
@@ -282,25 +319,27 @@ def main():
 
         doc_chats, doc_active_chat = get_active_chat("doc")
         with right_col:
-            if doc_active_chat:
-                render_chat_messages(doc_active_chat["messages"])
+            st.markdown("<div class='chat-input-sticky'>", unsafe_allow_html=True)
+            with st.form("doc_chat_form", clear_on_submit=True):
+                doc_question = st.text_input(
+                    "Ask about your documents",
+                    key="doc_chat_input",
+                    label_visibility="collapsed",
+                )
+                submitted = st.form_submit_button("Send")
+            st.markdown("</div>", unsafe_allow_html=True)
 
-            doc_question = st.chat_input("Ask about your documents", key="doc_chat_input")
-            if doc_question:
+            if submitted and doc_question:
                 if not doc_active_chat:
                     render_status_message("⚠️ No active chat found.", "warning")
                 else:
                     doc_active_chat["messages"].append({"role": "user", "content": doc_question})
-                    with st.chat_message("user"):
-                        st.markdown(doc_question)
 
                     if st.session_state.collection_size == 0:
                         warning_text = "⚠️ No documents in the vector store. Please upload documents first."
                         doc_active_chat["messages"].append(
                             {"role": "assistant", "content": warning_text}
                         )
-                        with st.chat_message("assistant"):
-                            st.markdown(warning_text)
                     else:
                         with st.spinner("🔍 Retrieving from vector store and generating answer..."):
                             try:
@@ -313,22 +352,14 @@ def main():
                                     "metadata": response_data.get("metadata"),
                                 }
                                 doc_active_chat["messages"].append(assistant_message)
-                                with st.chat_message("assistant"):
-                                    st.markdown(assistant_message["content"])
-                                    if assistant_message.get("sources"):
-                                        with st.expander("Sources", expanded=False):
-                                            for source in assistant_message["sources"]:
-                                                st.markdown(f"- {source}")
-                                    if assistant_message.get("metadata"):
-                                        with st.expander("Metadata", expanded=False):
-                                            st.json(assistant_message["metadata"])
                             except requests.exceptions.RequestException as e:
                                 error_text = f"❌ Error querying: {str(e)}"
                                 doc_active_chat["messages"].append(
                                     {"role": "assistant", "content": error_text}
                                 )
-                                with st.chat_message("assistant"):
-                                    st.markdown(error_text)
+
+            if doc_active_chat:
+                render_chat_messages(doc_active_chat["messages"], newest_first=True)
     
     # YouTube Tab
     with tab2:
@@ -414,25 +445,27 @@ def main():
 
         yt_chats, yt_active_chat = get_active_chat("yt")
         with right_col:
-            if yt_active_chat:
-                render_chat_messages(yt_active_chat["messages"])
+            st.markdown("<div class='chat-input-sticky'>", unsafe_allow_html=True)
+            with st.form("yt_chat_form", clear_on_submit=True):
+                yt_question = st.text_input(
+                    "Ask about your YouTube videos",
+                    key="yt_chat_input",
+                    label_visibility="collapsed",
+                )
+                submitted = st.form_submit_button("Send")
+            st.markdown("</div>", unsafe_allow_html=True)
 
-            yt_question = st.chat_input("Ask about your YouTube videos", key="yt_chat_input")
-            if yt_question:
+            if submitted and yt_question:
                 if not yt_active_chat:
                     render_status_message("⚠️ No active chat found.", "warning")
                 else:
                     yt_active_chat["messages"].append({"role": "user", "content": yt_question})
-                    with st.chat_message("user"):
-                        st.markdown(yt_question)
 
                     if st.session_state.collection_size == 0:
                         warning_text = "⚠️ No content in the vector store. Please process a YouTube video first."
                         yt_active_chat["messages"].append(
                             {"role": "assistant", "content": warning_text}
                         )
-                        with st.chat_message("assistant"):
-                            st.markdown(warning_text)
                     else:
                         with st.spinner("🔍 Retrieving from vector store and generating answer..."):
                             try:
@@ -445,22 +478,14 @@ def main():
                                     "metadata": response_data.get("metadata"),
                                 }
                                 yt_active_chat["messages"].append(assistant_message)
-                                with st.chat_message("assistant"):
-                                    st.markdown(assistant_message["content"])
-                                    if assistant_message.get("sources"):
-                                        with st.expander("Sources", expanded=False):
-                                            for source in assistant_message["sources"]:
-                                                st.markdown(f"- {source}")
-                                    if assistant_message.get("metadata"):
-                                        with st.expander("Metadata", expanded=False):
-                                            st.json(assistant_message["metadata"])
                             except requests.exceptions.RequestException as e:
                                 error_text = f"❌ Error querying: {str(e)}"
                                 yt_active_chat["messages"].append(
                                     {"role": "assistant", "content": error_text}
                                 )
-                                with st.chat_message("assistant"):
-                                    st.markdown(error_text)
+
+            if yt_active_chat:
+                render_chat_messages(yt_active_chat["messages"], newest_first=True)
 
 
 if __name__ == "__main__":

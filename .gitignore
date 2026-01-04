@@ -48,9 +48,11 @@ venv.bak/
 .streamlit/secrets.toml
 
 # Data and Models
+data/
 data/raw/
 data/processed/
 data/external/
+data/vector_store/
 models/
 *.pkl
 *.h5
