@@ -2,7 +2,7 @@
 
 import streamlit as st
 import requests
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from frontend.ui.components import (
     render_header,
     render_sidebar,
@@ -58,12 +58,18 @@ def upload_youtube_api(video_url: str) -> Dict[str, Any]:
     return response.json()
 
 
-def query_api(question: str, top_k: int = 3) -> Dict[str, Any]:
+def query_api(
+    question: str,
+    top_k: int = 3,
+    retrieval_method: Optional[str] = None,
+) -> Dict[str, Any]:
     """Query documents via API"""
     payload = {
         "question": question,
         "top_k": top_k
     }
+    if retrieval_method:
+        payload["retrieval_method"] = retrieval_method
     response = requests.post(
         f"{API_BASE_URL}/api/v1/queries/",
         json=payload,
@@ -344,7 +350,8 @@ def main():
                         with st.spinner("🔍 Retrieving from vector store and generating answer..."):
                             try:
                                 top_k = st.session_state.get("top_k", 3)
-                                response_data = query_api(doc_question, top_k)
+                                retrieval_method = st.session_state.get("retrieval_method")
+                                response_data = query_api(doc_question, top_k, retrieval_method)
                                 assistant_message = {
                                     "role": "assistant",
                                     "content": response_data.get("answer", ""),
@@ -470,7 +477,8 @@ def main():
                         with st.spinner("🔍 Retrieving from vector store and generating answer..."):
                             try:
                                 top_k = st.session_state.get("top_k", 3)
-                                response_data = query_api(yt_question, top_k)
+                                retrieval_method = st.session_state.get("retrieval_method")
+                                response_data = query_api(yt_question, top_k, retrieval_method)
                                 assistant_message = {
                                     "role": "assistant",
                                     "content": response_data.get("answer", ""),

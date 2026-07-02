@@ -122,6 +122,21 @@ def render_sidebar(clear_callback=None):
             help="Controls how many chunks are retrieved from ChromaDB per question. Higher values add more context but can add noise."
         )
 
+        retrieval_labels = {
+            "similarity_with_score": "Similarity + Score",
+            "similarity": "Similarity",
+            "mmr": "MMR (Diverse)",
+            "multiquery": "Multi-Query",
+            "contextual_compression": "Contextual Compression",
+        }
+        st.selectbox(
+            "Retrieval method",
+            options=list(retrieval_labels.keys()),
+            format_func=lambda key: retrieval_labels.get(key, key),
+            key="retrieval_method",
+            help="Choose how documents are retrieved from the vector store.",
+        )
+
         st.markdown("---")
         if st.button(
             "⬇️ Clear All Documents",

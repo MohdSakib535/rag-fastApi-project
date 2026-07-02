@@ -1,5 +1,6 @@
 """Query endpoints"""
 
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 from app.models.schemas import QueryRequest, QueryResponse
 from app.services.rag_service import RAGService
@@ -32,10 +33,14 @@ async def query_documents(
                 detail="Question cannot be empty"
             )
         
-        response = rag_service.query(
-            question=query_request.question,
-            top_k=query_request.top_k
-        )
+        try:
+            response = rag_service.query(
+                question=query_request.question,
+                top_k=query_request.top_k,
+                retrieval_method=query_request.retrieval_method,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         
         app_logger.info(f"Query processed: {query_request.question[:50]}...")
         
@@ -49,6 +54,7 @@ async def query_documents(
 async def search_documents(
     query: str,
     top_k: int = 3,
+    retrieval_method: Optional[str] = None,
     rag_service: RAGService = Depends(get_rag_service)
 ):
     """
@@ -69,7 +75,12 @@ async def search_documents(
                 detail="Query cannot be empty"
             )
         
-        documents = rag_service.retrieve_documents(query, k=top_k)
+        try:
+            documents = rag_service.retrieve_documents(
+                query, k=top_k, retrieval_method=retrieval_method
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         
         results = []
         for doc in documents:
@@ -87,4 +98,3 @@ async def search_documents(
     except Exception as e:
         app_logger.error(f"Error searching documents: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
-

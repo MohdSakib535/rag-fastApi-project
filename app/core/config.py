@@ -32,8 +32,7 @@ class Settings(BaseSettings):
     
     # Embedding Model Configuration
     embedding_model: str = Field(
-        default="sentence-transformers/all-MiniLM-L6-v2",
-        # default="text-embedding-3-large",
+        default="text-embedding-3-small",
         env="EMBEDDING_MODEL"
     )
     
@@ -43,8 +42,13 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=1000, env="LLM_MAX_TOKENS")
 
     # Retrieval Configuration
+    # NOTE: Chroma's similarity_search_with_score returns a *distance* (lower = more
+    # similar), not a similarity. A fixed distance threshold is fragile because the
+    # range depends on the embedding model, and too-strict a value silently discards
+    # every relevant chunk. Disabled by default so retrieval "just works"; set a value
+    # (max allowed distance) via RETRIEVAL_SCORE_THRESHOLD only if you want filtering.
     retrieval_score_threshold: Optional[float] = Field(
-        default=0.9,
+        default=None,
         env="RETRIEVAL_SCORE_THRESHOLD"
     )
 
@@ -54,9 +58,22 @@ class Settings(BaseSettings):
         env="RETRIEVAL_SEARCH_METHOD"
     )
 
+    # MMR Retriever Configuration
+    retrieval_mmr_fetch_k: int = Field(default=20, env="RETRIEVAL_MMR_FETCH_K")
+    retrieval_mmr_lambda_mult: float = Field(default=0.5, env="RETRIEVAL_MMR_LAMBDA_MULT")
+
+    # YouTube Transcript Proxy (OPTIONAL — only needed to work around YouTube IP bans,
+    # which mostly happen on cloud/hosted IPs). Running locally you usually don't need
+    # this; leave as None. To enable, paste your Webshare RESIDENTIAL proxy creds here.
+    webshare_proxy_username: Optional[str] = None
+    webshare_proxy_password: Optional[str] = None
+    # Option B: any generic HTTP/HTTPS proxy URL, e.g. http://user:pass@host:port
+    youtube_proxy_http: Optional[str] = None
+    youtube_proxy_https: Optional[str] = None
+
     # Document Processing
-    document_chunk_size: int = Field(default=100, env="DOCUMENT_CHUNK_SIZE")
-    document_chunk_overlap: int = Field(default=25, env="DOCUMENT_CHUNK_OVERLAP")
+    document_chunk_size: int = Field(default=1000, env="DOCUMENT_CHUNK_SIZE")
+    document_chunk_overlap: int = Field(default=200, env="DOCUMENT_CHUNK_OVERLAP")
 
     
     # retrieval_search_method: str = Field(

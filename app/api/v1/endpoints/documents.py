@@ -85,9 +85,13 @@ async def upload_youtube_transcript(
     try:
         if not video_url:
             raise HTTPException(status_code=400, detail="video_url is required")
-        
+
         # Load YouTube transcript
-        documents = document_loader.load_youtube_transcript(video_url)
+        try:
+            documents = document_loader.load_youtube_transcript(video_url)
+        except ValueError as e:
+            # YouTube blocked the request (IP ban / rate limit) — actionable message
+            raise HTTPException(status_code=502, detail=str(e)) from e
         
         if not documents:
             raise HTTPException(

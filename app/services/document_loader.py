@@ -10,6 +10,13 @@ from app.core.logger import app_logger
 from app.core.config import settings
 from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled
 
+try:
+    # Raised by youtube-transcript-api when YouTube blocks the request (IP ban, rate limit)
+    from youtube_transcript_api import RequestBlocked, IpBlocked
+    _YT_BLOCK_ERRORS = (RequestBlocked, IpBlocked)
+except ImportError:  # older versions of the library
+    _YT_BLOCK_ERRORS = ()
+
 class DocumentLoader:
     """Service for loading and processing documents"""
     
@@ -117,11 +124,6 @@ class DocumentLoader:
         """
         try:
             chunks = self.text_splitter.split_documents(documents)
-            print(f"Split {len(documents)} documents into {len(chunks)} chunks")
-            print("######################################")
-            print(chunks[0])
-            print("######################################")
-            print(chunks[1])
             app_logger.info(f"Split {len(documents)} documents into {len(chunks)} chunks")
             return chunks
         except Exception as e:
@@ -130,13 +132,45 @@ class DocumentLoader:
 
 
 
+    def _build_youtube_api(self) -> YouTubeTranscriptApi:
+        """Build a YouTubeTranscriptApi client, using a proxy if configured.
+
+        YouTube blocks transcript requests from many IPs (rate-limited home IPs,
+        and almost all cloud-provider IPs). Routing through a proxy is the
+        recommended way to work around those blocks.
+        """
+        proxy_config = None
+        try:
+            if settings.webshare_proxy_username and settings.webshare_proxy_password:
+                from youtube_transcript_api.proxies import WebshareProxyConfig
+                proxy_config = WebshareProxyConfig(
+                    proxy_username=settings.webshare_proxy_username,
+                    proxy_password=settings.webshare_proxy_password,
+                )
+                app_logger.info("Using Webshare proxy for YouTube transcripts")
+            elif settings.youtube_proxy_http or settings.youtube_proxy_https:
+                from youtube_transcript_api.proxies import GenericProxyConfig
+                proxy_config = GenericProxyConfig(
+                    http_url=settings.youtube_proxy_http,
+                    https_url=settings.youtube_proxy_https,
+                )
+                app_logger.info("Using generic HTTP proxy for YouTube transcripts")
+        except ImportError:
+            app_logger.warning(
+                "youtube_transcript_api.proxies not available; proceeding without a proxy"
+            )
+
+        if proxy_config is not None:
+            return YouTubeTranscriptApi(proxy_config=proxy_config)
+        return YouTubeTranscriptApi()
+
     def load_youtube_transcript(self, video_url: str) -> List[Document]:
         """
         Load YouTube video transcript
-        
+
         Args:
             video_url: URL of the YouTube video
-            
+
         Returns:
             List of Document objects containing the transcript
         """
@@ -152,7 +186,7 @@ class DocumentLoader:
                     query = parse_qs(parsed.query)
                     video_id = query.get("v", [video_url])[0]
 
-            ytt = YouTubeTranscriptApi()
+            ytt = self._build_youtube_api()
             transcript_list = ytt.fetch(video_id, languages=["en"])
             transcript = " ".join(chunk.text for chunk in transcript_list)
 
@@ -169,6 +203,15 @@ class DocumentLoader:
         except TranscriptsDisabled:
             app_logger.warning(f"No captions available for video: {video_url}")
             return []
+        except _YT_BLOCK_ERRORS as e:
+            app_logger.error(f"YouTube blocked the transcript request: {str(e)}")
+            raise ValueError(
+                "YouTube is blocking transcript requests from this server's IP "
+                "(rate limit or cloud-provider block). Configure a proxy via "
+                "WEBSHARE_PROXY_USERNAME/WEBSHARE_PROXY_PASSWORD or "
+                "YOUTUBE_PROXY_HTTP/YOUTUBE_PROXY_HTTPS, or try again later from a "
+                "different network."
+            ) from e
         except Exception as e:
             app_logger.error(f"Error loading YouTube transcript: {str(e)}")
             raise

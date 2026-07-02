@@ -22,8 +22,8 @@ RUN apt-get update && apt-get install -y \
 COPY requirements.txt .
 
 # Install Python dependencies
-RUN pip install --upgrade pip && \
-    pip install -r requirements.txt
+RUN python -m pip install --upgrade pip && \
+    python -m pip install --default-timeout=100 --retries 10 -r requirements.txt
 
 # Copy application code
 COPY app/ /app/app/
